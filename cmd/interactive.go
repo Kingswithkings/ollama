@@ -350,7 +350,15 @@ func generateInteractive(cmd *cobra.Command, opts runOptions) error {
 				return err
 			}
 
-			req := NewCreateRequest(args[1], opts)
+			saveOpts := opts
+			if !parentModelAvailable(cmd, client, opts.ParentModel) {
+				// The model this one was derived from is no longer installed, so
+				// creating from it would try to pull it. Build from the running
+				// model instead; its own layers carry everything the parent did.
+				saveOpts.ParentModel = ""
+			}
+
+			req := NewCreateRequest(args[1], saveOpts)
 			fn := func(resp api.ProgressResponse) error { return nil }
 			err = client.Create(cmd.Context(), req, fn)
 			if err != nil {
@@ -358,7 +366,8 @@ func generateInteractive(cmd *cobra.Command, opts runOptions) error {
 					fmt.Printf("error: The model name '%s' is invalid\n", args[1])
 					continue
 				}
-				return err
+				fmt.Printf("error: couldn't save model '%s': %v\n", args[1], err)
+				continue
 			}
 			fmt.Printf("Created new model '%s'\n", args[1])
 			continue
@@ -648,6 +657,21 @@ func generateInteractive(cmd *cobra.Command, opts runOptions) error {
 			}
 		}
 	}
+}
+
+// parentModelAvailable reports whether /save can build from parent. A parent
+// that is not installed locally would make the server try to pull it, so it is
+// only treated as unavailable when the server says it does not exist.
+func parentModelAvailable(cmd *cobra.Command, client *api.Client, parent string) bool {
+	if parent == "" || !model.ParseName(parent).IsValid() {
+		return true
+	}
+	_, err := client.Show(cmd.Context(), &api.ShowRequest{Model: parent})
+	var statusErr api.StatusError
+	if errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusNotFound {
+		return false
+	}
+	return true
 }
 
 func NewCreateRequest(name string, opts runOptions) *api.CreateRequest {

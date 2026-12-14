@@ -2,9 +2,14 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/ollama/ollama/api"
 	"github.com/ollama/ollama/types/model"
@@ -303,6 +308,66 @@ func TestSupportsInteractiveChat(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, supportsInteractiveChat(tt.caps))
+		})
+	}
+}
+
+func TestParentModelAvailable(t *testing.T) {
+	tests := []struct {
+		name      string
+		parent    string
+		status    int
+		want      bool
+		wantShown bool
+	}{
+		{name: "no parent", parent: "", want: true},
+		{name: "file path parent", parent: "/some/model.gguf", want: true},
+		{name: "installed parent", parent: "llama3.2", status: http.StatusOK, want: true, wantShown: true},
+		{name: "missing parent", parent: "deepseek-r1:671b", status: http.StatusNotFound, want: false, wantShown: true},
+		{name: "server error keeps parent", parent: "llama3.2", status: http.StatusInternalServerError, want: true, wantShown: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var shown string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/show" {
+					t.Errorf("unexpected request to %s", r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				var req api.ShowRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Errorf("decode show request: %v", err)
+				}
+				shown = req.Model
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tt.status)
+				if tt.status == http.StatusOK {
+					json.NewEncoder(w).Encode(api.ShowResponse{})
+				} else {
+					json.NewEncoder(w).Encode(map[string]string{"error": "model not found"})
+				}
+			}))
+			defer server.Close()
+			t.Setenv("OLLAMA_HOST", server.URL)
+
+			client, err := api.ClientFromEnvironment()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := &cobra.Command{}
+			cmd.SetContext(t.Context())
+
+			if got := parentModelAvailable(cmd, client, tt.parent); got != tt.want {
+				t.Fatalf("parentModelAvailable(%q) = %v, want %v", tt.parent, got, tt.want)
+			}
+			if tt.wantShown && shown != tt.parent {
+				t.Fatalf("show requested %q, want %q", shown, tt.parent)
+			}
+			if !tt.wantShown && shown != "" {
+				t.Fatalf("show requested %q, want no request", shown)
+			}
 		})
 	}
 }
