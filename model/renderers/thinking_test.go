@@ -42,6 +42,10 @@ func TestResolveThinking(t *testing.T) {
 		{"disabled keeps other levels", disabled, "low", "low"},
 		{"inkling2 none resolves to false", inkling2, "none", false},
 		{"glimmer none resolves to false", glimmer, "none", false},
+		{"unsupported max uses highest level", &model.Thinking{Values: []any{false, "low", "medium", "xhigh"}, Default: "medium"}, "max", "xhigh"},
+		{"unsupported max skips disabled names", &model.Thinking{Values: []any{false, "low", "off"}, Default: "low", Disabled: []string{"off"}}, "max", "low"},
+		{"unsupported max on toggle uses default", &model.Thinking{Values: []any{false, true}, Default: true}, "max", true},
+		{"unsupported high still uses default", &model.Thinking{Values: []any{false, "low", "medium", "xhigh"}, Default: "medium"}, "high", "medium"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var requestedThink *api.ThinkValue

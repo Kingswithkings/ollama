@@ -28,9 +28,11 @@ func ThinkingForRenderer(name string) *model.Thinking {
 }
 
 // ResolveThinking preserves supported explicit values. Omission or an unsupported
-// name uses the default. Explicit off uses the lowest advertised level when the
-// model cannot disable thinking, and the model's own names for disabled
-// thinking resolve to false. Unknown metadata preserves legacy handling.
+// name uses the default, except "max", which uses the highest advertised level
+// when the model has no level of that name. Explicit off uses the lowest
+// advertised level when the model cannot disable thinking, and the model's own
+// names for disabled thinking resolve to false. Unknown metadata preserves
+// legacy handling.
 func ResolveThinking(requestedThink *api.ThinkValue, thinking *model.Thinking) *api.ThinkValue {
 	if !thinking.Valid() {
 		return requestedThink
@@ -49,7 +51,23 @@ func ResolveThinking(requestedThink *api.ThinkValue, thinking *model.Thinking) *
 			if thinking.Supports(value) {
 				return requestedThink
 			}
+			if value == "max" {
+				if highest, ok := highestLevel(thinking); ok {
+					return &api.ThinkValue{Value: highest}
+				}
+			}
 		}
 	}
 	return &api.ThinkValue{Value: thinking.Default}
+}
+
+// highestLevel returns the last named level that enables thinking. Levels are
+// advertised from lowest to highest.
+func highestLevel(thinking *model.Thinking) (string, bool) {
+	for _, value := range slices.Backward(thinking.Values) {
+		if name, ok := value.(string); ok && !slices.Contains(thinking.Disabled, name) {
+			return name, true
+		}
+	}
+	return "", false
 }
