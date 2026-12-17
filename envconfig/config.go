@@ -24,6 +24,9 @@ func Host() *url.URL {
 
 	s := strings.TrimSpace(Var("OLLAMA_HOST"))
 	scheme, hostport, ok := strings.Cut(s, "://")
+	// Schemes are case-insensitive (RFC 3986), and net/http only accepts
+	// lowercase ones on a URL that is built rather than parsed.
+	scheme = strings.ToLower(scheme)
 	switch {
 	case !ok:
 		scheme, hostport = "http", s
